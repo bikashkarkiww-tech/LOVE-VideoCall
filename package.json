@@ -1,0 +1,14 @@
+
+{
+  "name": "love-video-call-server",
+  "version": "1.0.0",
+  "description": "LOVE Video and Audio Calling Server",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}
