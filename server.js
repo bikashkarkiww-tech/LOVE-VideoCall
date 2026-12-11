@@ -2,9 +2,14 @@
 const express = require("express");
 const http = require("http");
 const { Server } = require("socket.io");
+const { createClient } = require("@supabase/supabase-js");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
 
 const app = express();
 const server = http.createServer(app);
+
+app.use(express.json({ limit: "20kb" }));
 
 const io = new Server(server, {
   cors: {
@@ -13,14 +18,537 @@ const io = new Server(server, {
   }
 });
 
+const supabase = createClient(
+  process.env.SUPABASE_URL,
+  process.env.SUPABASE_SECRET_KEY
+);
+
+const JWT_SECRET = process.env.JWT_SECRET;
+
+if (!process.env.SUPABASE_URL ||
+    !process.env.SUPABASE_SECRET_KEY ||
+    !JWT_SECRET) {
+  throw new Error("Missing required environment variables");
+}
+
+// ===============================
+// COMMON FUNCTIONS
+// ===============================
+
 const rooms = new Map();
 
+function createToken(user) {
+  return jwt.sign(
+    { userId: user.id },
+    JWT_SECRET,
+    { expiresIn: "7d" }
+  );
+}
+
+function safeUser(user) {
+  return {
+    id: user.id,
+    username: user.username,
+    display_name: user.display_name,
+    avatar_url: user.avatar_url,
+    is_online: user.is_online,
+    last_seen: user.last_seen
+  };
+}
+
+function authMiddleware(req, res, next) {
+  const header = req.headers.authorization || "";
+  const token = header.startsWith("Bearer ")
+    ? header.slice(7)
+    : "";
+
+  if (!token) {
+    return res.status(401).json({
+      error: "Login required"
+    });
+  }
+
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    req.userId = decoded.userId;
+    next();
+  } catch {
+    return res.status(401).json({
+      error: "Invalid or expired token"
+    });
+  }
+}
+
+async function isMember(conversationId, userId) {
+  const { data, error } = await supabase
+    .from("love_conversation_members")
+    .select("user_id")
+    .eq("conversation_id", conversationId)
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  return !error && !!data;
+}
+
+// ===============================
+// MAIN SERVER
+// ===============================
+
 app.get("/", (req, res) => {
-  res.send("LOVE Signaling Server is running ❤️");
+  res.send("LOVE Video Call + Messenger Server is running ❤️");
 });
+
+app.get("/health", (req, res) => {
+  res.json({ status: "online" });
+});
+
+// ===============================
+// REGISTER
+// ===============================
+
+app.post("/api/register", async (req, res) => {
+  try {
+    const username = String(req.body.username || "")
+      .trim()
+      .toLowerCase();
+
+    const displayName = String(req.body.display_name || "").trim();
+    const password = String(req.body.password || "");
+
+    if (!/^[a-z0-9_]{3,30}$/.test(username)) {
+      return res.status(400).json({
+        error: "Username must be 3-30 characters (letters, numbers, underscore)"
+      });
+    }
+
+    if (displayName.length < 1 || displayName.length > 60) {
+      return res.status(400).json({
+        error: "Display name must be 1-60 characters"
+      });
+    }
+
+    if (password.length < 8 || password.length > 72) {
+      return res.status(400).json({
+        error: "Password must be 8-72 characters"
+      });
+    }
+
+    const { data: existing } = await supabase
+      .from("love_users")
+      .select("id")
+      .eq("username", username)
+      .maybeSingle();
+
+    if (existing) {
+      return res.status(409).json({
+        error: "Username already exists"
+      });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    const { data: user, error } = await supabase
+      .from("love_users")
+      .insert({
+        username,
+        display_name: displayName,
+        password_hash: passwordHash
+      })
+      .select("id, username, display_name, avatar_url, is_online, last_seen")
+      .single();
+
+    if (error) throw error;
+
+    res.status(201).json({
+      message: "Registration successful",
+      token: createToken(user),
+      user: safeUser(user)
+    });
+  } catch (error) {
+    console.error("Register error:", error.message);
+    res.status(500).json({
+      error: "Registration failed"
+    });
+  }
+});
+
+// ===============================
+// LOGIN
+// ===============================
+
+app.post("/api/login", async (req, res) => {
+  try {
+    const username = String(req.body.username || "")
+      .trim()
+      .toLowerCase();
+
+    const password = String(req.body.password || "");
+
+    const { data: user, error } = await supabase
+      .from("love_users")
+      .select("*")
+      .eq("username", username)
+      .maybeSingle();
+
+    if (error || !user) {
+      return res.status(401).json({
+        error: "Invalid username or password"
+      });
+    }
+
+    const validPassword = await bcrypt.compare(
+      password,
+      user.password_hash
+    );
+
+    if (!validPassword) {
+      return res.status(401).json({
+        error: "Invalid username or password"
+      });
+    }
+
+    await supabase
+      .from("love_users")
+      .update({
+        is_online: true,
+        last_seen: new Date().toISOString()
+      })
+      .eq("id", user.id);
+
+    res.json({
+      message: "Login successful",
+      token: createToken(user),
+      user: safeUser({
+        ...user,
+        is_online: true
+      })
+    });
+  } catch (error) {
+    console.error("Login error:", error.message);
+    res.status(500).json({
+      error: "Login failed"
+    });
+  }
+});
+
+// ===============================
+// CURRENT USER
+// ===============================
+
+app.get("/api/me", authMiddleware, async (req, res) => {
+  const { data, error } = await supabase
+    .from("love_users")
+    .select("id, username, display_name, avatar_url, is_online, last_seen")
+    .eq("id", req.userId)
+    .maybeSingle();
+
+  if (error || !data) {
+    return res.status(404).json({
+      error: "User not found"
+    });
+  }
+
+  res.json({ user: safeUser(data) });
+});
+
+// ===============================
+// USER LIST
+// ===============================
+
+app.get("/api/users", authMiddleware, async (req, res) => {
+  const { data, error } = await supabase
+    .from("love_users")
+    .select("id, username, display_name, avatar_url, is_online, last_seen")
+    .neq("id", req.userId)
+    .order("username");
+
+  if (error) {
+    return res.status(500).json({
+      error: "Could not load users"
+    });
+  }
+
+  res.json({ users: data || [] });
+});
+
+// ===============================
+// CREATE OR FIND PRIVATE CHAT
+// ===============================
+
+app.post(
+  "/api/conversations/:username",
+  authMiddleware,
+  async (req, res) => {
+    try {
+      const username = String(req.params.username || "")
+        .trim()
+        .toLowerCase();
+
+      const { data: otherUser, error: userError } = await supabase
+        .from("love_users")
+        .select("id, username, display_name, avatar_url")
+        .eq("username", username)
+        .maybeSingle();
+
+      if (userError || !otherUser) {
+        return res.status(404).json({
+          error: "User not found"
+        });
+      }
+
+      if (otherUser.id === req.userId) {
+        return res.status(400).json({
+          error: "You cannot chat with yourself"
+        });
+      }
+
+      const { data: myMemberships, error: memberError } =
+        await supabase
+          .from("love_conversation_members")
+          .select("conversation_id")
+          .eq("user_id", req.userId);
+
+      if (memberError) throw memberError;
+
+      const ids = (myMemberships || []).map(
+        item => item.conversation_id
+      );
+
+      if (ids.length > 0) {
+        const { data: shared, error: sharedError } =
+          await supabase
+            .from("love_conversation_members")
+            .select("conversation_id")
+            .eq("user_id", otherUser.id)
+            .in("conversation_id", ids);
+
+        if (sharedError) throw sharedError;
+
+        if (shared && shared.length > 0) {
+          return res.json({
+            conversation_id: shared[0].conversation_id,
+            user: otherUser
+          });
+        }
+      }
+
+      const { data: conversation, error: createError } =
+        await supabase
+          .from("love_conversations")
+          .insert({ conversation_type: "private" })
+          .select("id")
+          .single();
+
+      if (createError) throw createError;
+
+      const { error: insertError } = await supabase
+        .from("love_conversation_members")
+        .insert([
+          {
+            conversation_id: conversation.id,
+            user_id: req.userId
+          },
+          {
+            conversation_id: conversation.id,
+            user_id: otherUser.id
+          }
+        ]);
+
+      if (insertError) throw insertError;
+
+      res.status(201).json({
+        conversation_id: conversation.id,
+        user: otherUser
+      });
+    } catch (error) {
+      console.error("Conversation error:", error.message);
+      res.status(500).json({
+        error: "Could not create conversation"
+      });
+    }
+  }
+);
+
+// ===============================
+// MESSAGE HISTORY
+// ===============================
+
+app.get(
+  "/api/messages/:conversationId",
+  authMiddleware,
+  async (req, res) => {
+    try {
+      const conversationId = req.params.conversationId;
+
+      if (!(await isMember(conversationId, req.userId))) {
+        return res.status(403).json({
+          error: "Access denied"
+        });
+      }
+
+      const { data, error } = await supabase
+        .from("love_messages")
+        .select("id, conversation_id, sender_id, message_text, message_type, created_at")
+        .eq("conversation_id", conversationId)
+        .order("created_at", { ascending: true })
+        .limit(100);
+
+      if (error) throw error;
+
+      res.json({ messages: data || [] });
+    } catch (error) {
+      console.error("Messages error:", error.message);
+      res.status(500).json({
+        error: "Could not load messages"
+      });
+    }
+  }
+);
+
+// ===============================
+// SOCKET.IO AUTHENTICATION
+// ===============================
 
 io.on("connection", (socket) => {
   console.log("User connected:", socket.id);
+
+  // Messenger authentication.
+  // Video calling does not require this event.
+
+  socket.on("authenticate", async (token, callback) => {
+    try {
+      const decoded = jwt.verify(token, JWT_SECRET);
+
+      const { data: user, error } = await supabase
+        .from("love_users")
+        .select("id")
+        .eq("id", decoded.userId)
+        .maybeSingle();
+
+      if (error || !user) {
+        throw new Error("User not found");
+      }
+
+      socket.data.userId = user.id;
+
+      await supabase
+        .from("love_users")
+        .update({
+          is_online: true,
+          last_seen: new Date().toISOString()
+        })
+        .eq("id", user.id);
+
+      if (typeof callback === "function") {
+        callback({ success: true });
+      }
+
+      socket.broadcast.emit("user-online", {
+        userId: user.id
+      });
+
+    } catch (error) {
+      if (typeof callback === "function") {
+        callback({
+          success: false,
+          error: "Authentication failed"
+        });
+      }
+    }
+  });
+
+  // Join a private chat room.
+
+  socket.on("chat:join", async (conversationId, callback) => {
+    try {
+      const userId = socket.data.userId;
+
+      if (!userId) {
+        throw new Error("Authentication required");
+      }
+
+      if (!(await isMember(conversationId, userId))) {
+        throw new Error("Access denied");
+      }
+
+      socket.join("chat:" + conversationId);
+
+      if (typeof callback === "function") {
+        callback({ success: true });
+      }
+    } catch (error) {
+      if (typeof callback === "function") {
+        callback({
+          success: false,
+          error: error.message
+        });
+      }
+    }
+  });
+
+  // Send a Messenger message.
+
+  socket.on("chat:send", async (payload, callback) => {
+    try {
+      const userId = socket.data.userId;
+
+      if (!userId) {
+        throw new Error("Authentication required");
+      }
+
+      const conversationId = String(
+        payload?.conversationId || ""
+      );
+
+      const messageText = String(
+        payload?.message_text || ""
+      ).trim();
+
+      if (!messageText || messageText.length > 5000) {
+        throw new Error("Message must be 1-5000 characters");
+      }
+
+      if (!(await isMember(conversationId, userId))) {
+        throw new Error("Access denied");
+      }
+
+      const { data: message, error } = await supabase
+        .from("love_messages")
+        .insert({
+          conversation_id: conversationId,
+          sender_id: userId,
+          message_text: messageText,
+          message_type: "text"
+        })
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      io.to("chat:" + conversationId).emit(
+        "chat:new-message",
+        message
+      );
+
+      if (typeof callback === "function") {
+        callback({
+          success: true,
+          message
+        });
+      }
+    } catch (error) {
+      if (typeof callback === "function") {
+        callback({
+          success: false,
+          error: error.message
+        });
+      }
+    }
+  });
+
+  // ===============================
+  // EXISTING VIDEO CALL SYSTEM
+  // ===============================
 
   socket.on("join-room", (roomCode) => {
     const room = String(roomCode || "").toUpperCase();
@@ -93,6 +621,10 @@ io.on("connection", (socket) => {
     }
   });
 
+  // ===============================
+  // DISCONNECT
+  // ===============================
+
   socket.on("disconnecting", () => {
     const room = socket.data.room;
 
@@ -113,10 +645,35 @@ io.on("connection", (socket) => {
     }
   });
 
-  socket.on("disconnect", () => {
+  socket.on("disconnect", async () => {
+    const userId = socket.data.userId;
+
+    if (userId) {
+      const stillConnected = [...io.sockets.sockets.values()]
+        .some(s => s.id !== socket.id && s.data.userId === userId);
+
+      if (!stillConnected) {
+        await supabase
+          .from("love_users")
+          .update({
+            is_online: false,
+            last_seen: new Date().toISOString()
+          })
+          .eq("id", userId);
+
+        socket.broadcast.emit("user-offline", {
+          userId
+        });
+      }
+    }
+
     console.log("User disconnected:", socket.id);
   });
 });
+
+// ===============================
+// START SERVER
+// ===============================
 
 const PORT = process.env.PORT || 3000;
 
