@@ -10,6 +10,7 @@ const app = express();
 const server = http.createServer(app);
 
 app.use(express.json({ limit: "20kb" }));
+app.use(express.static("public"));
 
 const io = new Server(server, {
   cors: {
