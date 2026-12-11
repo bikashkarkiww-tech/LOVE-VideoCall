@@ -1,0 +1,89 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LOVE Messenger ❤️</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <div id="authScreen" class="screen">
+    <div class="auth-box">
+      <h1>LOVE<span>❤️</span></h1>
+      <p class="subtitle">Your private world of conversations</p>
+
+      <div class="tabs">
+        <button id="loginTab" class="active">Login</button>
+        <button id="registerTab">Register</button>
+      </div>
+
+      <form id="authForm">
+        <input id="displayName" type="text"
+          placeholder="Your display name" hidden>
+
+        <input id="username" type="text"
+          placeholder="Username" required>
+
+        <input id="password" type="password"
+          placeholder="Password" required>
+
+        <button id="authButton" type="submit">Login</button>
+      </form>
+
+      <p id="authMessage"></p>
+    </div>
+  </div>
+
+  <div id="chatScreen" class="screen" hidden>
+    <aside class="sidebar">
+      <div class="brand">LOVE ❤️</div>
+
+      <div class="profile">
+        <div class="avatar" id="myAvatar">U</div>
+        <div>
+          <strong id="myName">User</strong>
+          <small>My account</small>
+        </div>
+        <button id="logoutButton">Logout</button>
+      </div>
+
+      <h3>Messages</h3>
+      <div id="userList"></div>
+    </aside>
+
+    <main class="chat-area">
+      <div id="welcomeScreen">
+        <h2>Welcome to LOVE ❤️</h2>
+        <p>Select someone to start chatting.</p>
+      </div>
+
+      <section id="conversation" hidden>
+        <header class="chat-header">
+          <div class="avatar" id="chatAvatar">U</div>
+          <div>
+            <strong id="chatName">User</strong>
+            <small id="chatStatus">Offline</small>
+          </div>
+        </header>
+
+        <div id="messages"></div>
+
+        <form id="messageForm">
+          <input id="messageInput"
+            type="text"
+            placeholder="Write a message..."
+            maxlength="5000"
+            autocomplete="off"
+            required>
+          <button type="submit">Send ➤</button>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
