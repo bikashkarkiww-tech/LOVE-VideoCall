@@ -57,10 +57,7 @@ $("authForm").addEventListener("submit", async event => {
   const username = $("username").value.trim();
   const password = $("password").value;
 
-  const payload = {
-    username,
-    password
-  };
+  const payload = { username, password };
 
   if (isRegister) {
     payload.display_name = $("displayName").value.trim();
@@ -92,6 +89,50 @@ $("authForm").addEventListener("submit", async event => {
   }
 });
 
+// LAST SEEN FORMAT
+function formatLastSeen(value) {
+  if (!value) return "Offline";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "Offline";
+
+  return "Last seen " + date.toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+}
+
+// UPDATE USER STATUS
+function updateUserStatus(userId, online, lastSeen = null) {
+  const user = users.find(item => item.id === userId);
+
+  if (!user) return;
+
+  user.is_online = online;
+
+  if (lastSeen) {
+    user.last_seen = lastSeen;
+  }
+
+  if (activeUser && activeUser.id === userId) {
+    activeUser.is_online = online;
+
+    if (lastSeen) {
+      activeUser.last_seen = lastSeen;
+    }
+
+    $("chatStatus").textContent = online
+      ? "Online"
+      : formatLastSeen(activeUser.last_seen);
+  }
+
+  renderUsers();
+}
+
+// OPEN MESSENGER
 async function openMessenger() {
   $("authScreen").hidden = true;
   $("chatScreen").hidden = false;
@@ -104,6 +145,7 @@ async function openMessenger() {
   await loadUsers();
 }
 
+// SOCKET CONNECTION
 function connectSocket() {
   if (socket) {
     socket.disconnect();
@@ -140,12 +182,13 @@ function connectSocket() {
   });
 
   socket.on("user-offline", data => {
-    updateUserStatus(data.userId, false);
+    updateUserStatus(data.userId, false, data.last_seen);
   });
 
   socket.connect();
 }
 
+// LOAD USERS
 async function loadUsers() {
   try {
     const result = await api("/api/users");
@@ -156,6 +199,7 @@ async function loadUsers() {
   }
 }
 
+// RENDER USERS
 function renderUsers() {
   const list = $("userList");
   list.replaceChildren();
@@ -187,7 +231,9 @@ function renderUsers() {
     name.textContent = user.display_name;
 
     const status = document.createElement("small");
-    status.textContent = user.is_online ? "Online" : "Offline";
+    status.textContent = user.is_online
+      ? "Online"
+      : formatLastSeen(user.last_seen);
 
     info.append(name, status);
 
@@ -202,19 +248,7 @@ function renderUsers() {
   });
 }
 
-function updateUserStatus(userId, online) {
-  const user = users.find(item => item.id === userId);
-
-  if (!user) return;
-
-  user.is_online = online;
-  renderUsers();
-
-  if (activeUser && activeUser.id === userId) {
-    $("chatStatus").textContent = online ? "Online" : "Offline";
-  }
-}
-
+// OPEN CHAT
 async function openChat(user) {
   activeUser = user;
   activeConversation = null;
@@ -225,8 +259,10 @@ async function openChat(user) {
   $("chatName").textContent = user.display_name;
   $("chatAvatar").textContent =
     user.display_name.charAt(0).toUpperCase();
-  $("chatStatus").textContent =
-    user.is_online ? "Online" : "Offline";
+
+  $("chatStatus").textContent = user.is_online
+    ? "Online"
+    : formatLastSeen(user.last_seen);
 
   $("messages").replaceChildren();
   renderUsers();
@@ -263,6 +299,7 @@ async function openChat(user) {
 
     (history.messages || []).forEach(addMessage);
     scrollMessages();
+
   } catch (error) {
     const notice = document.createElement("p");
     notice.textContent = error.message;
@@ -271,12 +308,16 @@ async function openChat(user) {
   }
 }
 
+// ADD MESSAGE
 function addMessage(message) {
   if (!message || message.conversation_id !== activeConversation) return;
 
   const container = $("messages");
 
-  if (message.id && container.querySelector(`[data-message-id="${CSS.escape(message.id)}"]`)) {
+  if (
+    message.id &&
+    container.querySelector(`[data-message-id="${CSS.escape(message.id)}"]`)
+  ) {
     return;
   }
 
@@ -304,11 +345,13 @@ function addMessage(message) {
   scrollMessages();
 }
 
+// SCROLL MESSAGES
 function scrollMessages() {
   const box = $("messages");
   box.scrollTop = box.scrollHeight;
 }
 
+// SEND MESSAGE
 $("messageForm").addEventListener("submit", event => {
   event.preventDefault();
 
@@ -340,6 +383,7 @@ $("messageForm").addEventListener("submit", event => {
   });
 });
 
+// LOGOUT
 $("logoutButton").addEventListener("click", () => {
   localStorage.removeItem("love_token");
   token = null;
@@ -360,6 +404,7 @@ $("logoutButton").addEventListener("click", () => {
   setAuthMode(false);
 });
 
+// START APP
 async function startApp() {
   if (!token) return;
 
