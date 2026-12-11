@@ -654,18 +654,21 @@ io.on("connection", (socket) => {
         .some(s => s.id !== socket.id && s.data.userId === userId);
 
       if (!stillConnected) {
-        await supabase
-          .from("love_users")
-          .update({
-            is_online: false,
-            last_seen: new Date().toISOString()
-          })
-          .eq("id", userId);
+  const lastSeen = new Date().toISOString();
 
-        socket.broadcast.emit("user-offline", {
-          userId
-        });
-      }
+  await supabase
+    .from("love_users")
+    .update({
+      is_online: false,
+      last_seen: lastSeen
+    })
+    .eq("id", userId);
+
+  socket.broadcast.emit("user-offline", {
+    userId,
+    last_seen: lastSeen
+  });
+}
     }
 
     console.log("User disconnected:", socket.id);
