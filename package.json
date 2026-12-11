@@ -2,13 +2,16 @@
 {
   "name": "love-video-call-server",
   "version": "1.0.0",
-  "description": "LOVE Video and Audio Calling Server",
+  "description": "LOVE Video and Audio Call + Messenger Server",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.57.0",
+    "bcryptjs": "^2.4.3",
     "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
     "socket.io": "^4.8.1"
   }
 }
