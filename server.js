@@ -612,6 +612,132 @@ for (const recipient of recipients) {
     }
   });
 
+  
+  // ===============================
+  // MESSAGE DELIVERED STATUS
+  // ===============================
+
+  socket.on("chat:delivered", async (payload) => {
+    try {
+      const userId = socket.data.userId;
+      const messageId = String(payload?.messageId || "");
+
+      if (!userId || !messageId) return;
+
+      // Check recipient's delivery receipt
+      const { data: receipt, error: receiptError } = await supabase
+        .from("love_message_receipts")
+        .select("message_id, delivered_at")
+        .eq("message_id", messageId)
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      if (receiptError) throw receiptError;
+      if (!receipt || receipt.delivered_at) return;
+
+      // Mark message as delivered
+      const deliveredAt = new Date().toISOString();
+
+      const { data: updated, error: updateError } = await supabase
+        .from("love_message_receipts")
+        .update({ delivered_at: deliveredAt })
+        .eq("message_id", messageId)
+        .eq("user_id", userId)
+        .is("delivered_at", null)
+        .select("message_id")
+        .maybeSingle();
+
+      if (updateError) throw updateError;
+      if (!updated) return;
+
+      // Find original sender
+      const { data: message, error: messageError } = await supabase
+        .from("love_messages")
+        .select("sender_id")
+        .eq("id", messageId)
+        .maybeSingle();
+
+      if (messageError) throw messageError;
+      if (!message) return;
+
+      // Notify sender
+      io.to("user:" + message.sender_id).emit("message:status", {
+        messageId,
+        status: "delivered"
+      });
+
+    } catch (error) {
+      console.error("Delivered status error:", error.message);
+    }
+  });
+
+  
+  // ===============================
+  // MESSAGE READ / SEEN STATUS
+  // ===============================
+
+  socket.on("chat:read", async (payload) => {
+    try {
+      const userId = socket.data.userId;
+      const conversationId = String(
+        payload?.conversationId || ""
+      );
+
+      if (!userId || !conversationId) return;
+
+      // Verify conversation membership
+      if (!(await isMember(conversationId, userId))) return;
+
+      // Find messages sent by other users
+      const { data: messages, error: messagesError } = await supabase
+        .from("love_messages")
+        .select("id, sender_id")
+        .eq("conversation_id", conversationId)
+        .neq("sender_id", userId);
+
+      if (messagesError) throw messagesError;
+
+      const messageIds = (messages || []).map(message => message.id);
+
+      if (messageIds.length === 0) return;
+
+      // Mark unread receipts as seen
+      const readAt = new Date().toISOString();
+
+      const { data: updated, error: updateError } = await supabase
+        .from("love_message_receipts")
+        .update({
+          delivered_at: readAt,
+          read_at: readAt
+        })
+        .eq("user_id", userId)
+        .in("message_id", messageIds)
+        .is("read_at", null)
+        .select("message_id");
+
+      if (updateError) throw updateError;
+
+      // Notify each original sender
+      const updatedIds = new Set(
+        (updated || []).map(item => item.message_id)
+      );
+
+      for (const message of messages || []) {
+        if (updatedIds.has(message.id)) {
+          io.to("user:" + message.sender_id).emit("message:status", {
+            messageId: message.id,
+            status: "seen"
+          });
+        }
+      }
+
+    } catch (error) {
+      console.error("Read status error:", error.message);
+    }
+  });
+
+
+
   // ===============================
   // EXISTING VIDEO CALL SYSTEM
   // ===============================
