@@ -219,15 +219,39 @@ function connectSocket() {
     });
   });
 
-  // NEW MESSAGE
-  socket.on("chat:new-message", message => {
-    if (
-      activeConversation &&
-      message.conversation_id === activeConversation
-    ) {
-      addMessage(message);
+ // NEW MESSAGE
+socket.on("chat:new-message", message => {
+  if (!message || !message.id) return;
+
+  // Notify server that message reached this device
+  if (message.sender_id !== currentUser.id) {
+    socket.emit("chat:delivered", {
+      messageId: message.id
+    });
+  }
+
+  // Display message if this chat is open
+  if (
+    activeConversation &&
+    message.conversation_id === activeConversation
+  ) {
+    addMessage(message);
+
+    // Mark as read when chat is open
+    if (message.sender_id !== currentUser.id) {
+      socket.emit("chat:read", {
+        conversationId: activeConversation
+      });
     }
-  });
+  }
+});
+
+// MESSAGE STATUS UPDATE
+socket.on("message:status", data => {
+  if (!data || !data.messageId) return;
+
+  updateMessageStatus(data.messageId, data.status);
+});
 
   // TYPING INDICATOR
   socket.on("chat:typing", data => {
@@ -370,6 +394,30 @@ $("typingIndicator").hidden = true;
     $("messages").appendChild(notice);
   }
 }
+// UPDATE MESSAGE STATUS
+function updateMessageStatus(messageId, status) {
+  const message = $("messages").querySelector(
+    `[data-message-id="${CSS.escape(messageId)}"]`
+  );
+
+  if (!message || !message.classList.contains("mine")) return;
+
+  let tick = message.querySelector(".message-status");
+
+  if (!tick) {
+    tick = document.createElement("span");
+    tick.className = "message-status";
+    message.appendChild(tick);
+  }
+
+  if (status === "delivered") {
+    tick.textContent = "✓✓";
+    tick.style.color = "#aeb7c4";
+  } else if (status === "seen") {
+    tick.textContent = "✓✓";
+    tick.style.color = "#38bdf8";
+  }
+}
 
 // ADD MESSAGE
 function addMessage(message) {
@@ -386,8 +434,9 @@ function addMessage(message) {
 
   const item = document.createElement("div");
 
-  item.className = "message " +
-    (message.sender_id === currentUser.id ? "mine" : "theirs");
+  const isMine = message.sender_id === currentUser.id;
+
+  item.className = "message " + (isMine ? "mine" : "theirs");
 
   if (message.id) {
     item.dataset.messageId = message.id;
@@ -403,8 +452,17 @@ function addMessage(message) {
   });
 
   item.append(content, time);
-  container.appendChild(item);
 
+  // Message status for sender
+  if (isMine) {
+    const tick = document.createElement("span");
+    tick.className = "message-status";
+    tick.textContent = "✓";
+    tick.style.color = "#aeb7c4";
+    item.appendChild(tick);
+  }
+
+  container.appendChild(item);
   scrollMessages();
 }
 
