@@ -421,18 +421,42 @@ input:focus {
   background: rgba(255,255,255,.1);
 }
 
-/* TYPING INDICATOR */
+/* TYPING INDICATOR *
 
 .typing-indicator {
-  padding: 0 24px 9px;
-  color: var(--accent);
-  font-size: 12px;
-  animation: typingPulse 1.2s infinite;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  padding: 9px 14px;
+  margin: 8px 12px;
+  border-radius: 18px;
+  background: #e4e6eb;
+  color: #65676b;
+  font-size: 14px;
+  font-weight: 500;
 }
 
-@keyframes typingPulse {
-  0%, 100% { opacity: .45; }
-  50% { opacity: 1; }
+.typing-indicator::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #65676b;
+  box-shadow: 11px 0 #65676b, 22px 0 #65676b;
+  margin-right: 20px;
+  animation: messengerTyping 1s infinite ease-in-out;
+}
+
+@keyframes messengerTyping {
+  0%, 60%, 100% {
+    opacity: 0.4;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
 }
 
 /* MOBILE SIDEBAR DRAWER */
