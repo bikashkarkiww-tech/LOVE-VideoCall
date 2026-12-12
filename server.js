@@ -396,7 +396,46 @@ app.get(
 
       if (error) throw error;
 
-      res.json({ messages: data || [] });
+      const messageIds = (data || []).map(message => message.id);
+
+      let receipts = [];
+
+      if (messageIds.length > 0) {
+        const { data: receiptData, error: receiptError } = await supabase
+          .from("love_message_receipts")
+          .select("message_id, delivered_at, read_at")
+          .in("message_id", messageIds);
+
+        if (receiptError) throw receiptError;
+
+        receipts = receiptData || [];
+      }
+
+      const messages = (data || []).map(message => {
+        if (message.sender_id !== req.userId) {
+          return message;
+        }
+
+        const messageReceipts = receipts.filter(
+          receipt => receipt.message_id === message.id
+        );
+
+        let status = "sent";
+
+        if (messageReceipts.some(receipt => receipt.read_at)) {
+          status = "seen";
+        } else if (messageReceipts.some(receipt => receipt.delivered_at)) {
+          status = "delivered";
+        }
+
+        return {
+          ...message,
+          status
+        };
+      });
+
+      res.json({ messages });
+
     } catch (error) {
       console.error("Messages error:", error.message);
       res.status(500).json({
@@ -588,29 +627,21 @@ io.to("chat:" + conversationId).emit(
   message
 );
 
-// Also send to recipient devices
-for (const recipient of recipients) {
-  io.to("user:" + recipient.user_id).emit(
-    "chat:new-message",
+if (typeof callback === "function") {
+  callback({
+    success: true,
     message
-  );
-}
-
-      if (typeof callback === "function") {
-        callback({
-          success: true,
-          message
-        });
-      }
-    } catch (error) {
-      if (typeof callback === "function") {
-        callback({
-          success: false,
-          error: error.message
-        });
-      }
-    }
   });
+}
+} catch (error) {
+  if (typeof callback === "function") {
+    callback({
+      success: false,
+      error: error.message
+    });
+  }
+}
+});
 
   
   // ===============================
