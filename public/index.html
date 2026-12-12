@@ -37,7 +37,7 @@
   </div>
 
   <div id="chatScreen" class="screen" hidden>
-    <aside class="sidebar">
+    <aside class="sidebar" id="sidebar">
       <div class="brand">LOVE ❤️</div>
 
       <div class="profile">
@@ -61,6 +61,13 @@
 
       <section id="conversation" hidden>
         <header class="chat-header">
+          <button
+            id="mobileMenuButton"
+            type="button"
+            aria-label="Open user list">
+            ☰
+          </button>
+
           <div class="avatar" id="chatAvatar">U</div>
           <div>
             <strong id="chatName">User</strong>
@@ -70,13 +77,30 @@
 
         <div id="messages"></div>
 
+        <div id="typingIndicator"
+          class="typing-indicator"
+          hidden
+          aria-live="polite">
+          typing...
+        </div>
+
         <form id="messageForm">
+          <button
+            id="emojiButton"
+            type="button"
+            aria-label="Choose emoji">
+            😊
+          </button>
+
+          <div id="emojiPicker" hidden></div>
+
           <input id="messageInput"
             type="text"
             placeholder="Write a message..."
             maxlength="5000"
             autocomplete="off"
             required>
+
           <button type="submit">Send ➤</button>
         </form>
       </section>
