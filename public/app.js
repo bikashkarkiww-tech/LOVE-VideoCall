@@ -352,12 +352,15 @@ function scrollMessages() {
 }
 
 // SEND MESSAGE
+
+// SEND MESSAGE - INSTANT UI
 $("messageForm").addEventListener("submit", event => {
   event.preventDefault();
 
   const messageText = $("messageInput").value.trim();
+  const conversationId = activeConversation;
 
-  if (!messageText || !activeConversation) return;
+  if (!messageText || !conversationId) return;
 
   if (!socket || !socket.connected) {
     alert("Chat server is not connected.");
@@ -365,23 +368,53 @@ $("messageForm").addEventListener("submit", event => {
   }
 
   const button = $("messageForm").querySelector("button");
+
+  const tempId =
+    "pending-" + Date.now() + "-" +
+    Math.random().toString(36).slice(2);
+
+  // Show message immediately
+  $("messageInput").value = "";
+
+  addMessage({
+    id: tempId,
+    conversation_id: conversationId,
+    sender_id: currentUser.id,
+    message_text: messageText,
+    created_at: new Date().toISOString()
+  });
+
   button.disabled = true;
 
   socket.emit("chat:send", {
-    conversationId: activeConversation,
+    conversationId,
     message_text: messageText
   }, result => {
     button.disabled = false;
 
+    const pendingMessage = $("messages").querySelector(
+      `[data-message-id="${CSS.escape(tempId)}"]`
+    );
+
     if (!result || !result.success) {
+      if (pendingMessage) {
+        pendingMessage.classList.add("failed");
+      }
+
+      $("messageInput").value = messageText;
       alert(result?.error || "Message could not be sent.");
       return;
     }
 
-    $("messageInput").value = "";
+    // Replace temporary message with saved message
+    if (pendingMessage) {
+      pendingMessage.remove();
+    }
+
     addMessage(result.message);
   });
 });
+
 
 // LOGOUT
 $("logoutButton").addEventListener("click", () => {
