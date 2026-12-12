@@ -486,10 +486,37 @@ io.on("connection", (socket) => {
       }
     }
   });
+  // ===============================
+  // TYPING INDICATOR
+  // ===============================
 
+  socket.on("chat:typing", (data) => {
+    try {
+      if (!socket.data.userId) return;
+
+      const conversationId = String(
+        data?.conversationId || ""
+      );
+
+      const room = "chat:" + conversationId;
+
+      if (!socket.rooms.has(room)) return;
+
+      socket.to(room).emit("chat:typing", {
+        conversationId,
+        isTyping: Boolean(data.isTyping)
+      });
+
+    } catch (error) {
+      console.error("Typing event error:", error.message);
+    }
+  });
+  
   // Send a Messenger message.
+  
 
   socket.on("chat:send", async (payload, callback) => {
+    
     try {
       const userId = socket.data.userId;
 
