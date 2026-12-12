@@ -421,7 +421,7 @@ input:focus {
   background: rgba(255,255,255,.1);
 }
 
-/* COMPACT MESSENGER TYPING INDICATOR */
+/* TYPING INDICATOR */
 
 .typing-indicator {
   display: inline-flex !important;
@@ -432,11 +432,12 @@ input:focus {
   gap: 5px;
   width: fit-content !important;
   min-width: 0 !important;
-  height: 34px;
-  padding: 0 12px !important;
+  height: 25px;
+  padding: 0 !important;
   margin: 4px 12px 8px;
-  background: #202c33;
-  border-radius: 18px;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
 }
 
 .typing-indicator[hidden] {
@@ -470,7 +471,6 @@ input:focus {
     opacity: 1;
   }
 }
-
 /* MOBILE SIDEBAR DRAWER */
 
  @media (max-width: 650px) {
