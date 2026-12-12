@@ -431,6 +431,7 @@ io.on("connection", (socket) => {
       }
 
       socket.data.userId = user.id;
+      socket.join("user:" + user.id);
 
       await supabase
         .from("love_users")
@@ -551,12 +552,49 @@ io.on("connection", (socket) => {
         .select()
         .single();
 
-      if (error) throw error;
+     if (error) throw error;
 
-      io.to("chat:" + conversationId).emit(
-        "chat:new-message",
-        message
-      );
+// Find conversation members
+const { data: members, error: membersError } = await supabase
+  .from("love_conversation_members")
+  .select("user_id")
+  .eq("conversation_id", conversationId);
+
+if (membersError) throw membersError;
+
+// Find message recipients
+const recipients = (members || [])
+  .filter(member => member.user_id !== userId);
+
+// Create delivery receipts
+if (recipients.length > 0) {
+  const receiptRows = recipients.map(member => ({
+    message_id: message.id,
+    user_id: member.user_id
+  }));
+
+  const { error: receiptError } = await supabase
+    .from("love_message_receipts")
+    .insert(receiptRows);
+
+  if (receiptError) {
+    console.error("Receipt creation error:", receiptError.message);
+  }
+}
+
+// Send message to chat
+io.to("chat:" + conversationId).emit(
+  "chat:new-message",
+  message
+);
+
+// Also send to recipient devices
+for (const recipient of recipients) {
+  io.to("user:" + recipient.user_id).emit(
+    "chat:new-message",
+    message
+  );
+}
 
       if (typeof callback === "function") {
         callback({
