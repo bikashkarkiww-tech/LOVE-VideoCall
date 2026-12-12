@@ -558,3 +558,15 @@ input:focus {
   }
 
 }
+
+/* MESSAGE STATUS TICKS */
+.message-status {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: middle;
+  letter-spacing: -3px;
+  padding-right: 3px;
+}
