@@ -36,7 +36,7 @@ button {
   display: none !important;
 }
 
-/* LOGIN AND REGISTER */
+/* AUTH */
 
 .screen {
   min-height: 100vh;
@@ -57,7 +57,7 @@ button {
   width: 100%;
   max-width: 410px;
   padding: 38px 30px;
-  background: rgba(17, 23, 37, .94);
+  background: rgba(17,23,37,.94);
   border: 1px solid var(--border);
   border-radius: 24px;
   box-shadow: 0 25px 80px rgba(0,0,0,.4);
@@ -138,11 +138,12 @@ input:focus {
   color: var(--accent);
 }
 
-/* MAIN MESSENGER */
+/* MAIN LAYOUT */
 
 #chatScreen {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
 }
 
@@ -262,7 +263,7 @@ input:focus {
   box-shadow: 0 0 9px #22c55e;
 }
 
-/* CHAT WINDOW */
+/* CHAT */
 
 .chat-area {
   flex: 1;
@@ -295,6 +296,7 @@ input:focus {
 
 #conversation {
   height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -314,8 +316,17 @@ input:focus {
   gap: 5px;
 }
 
+#mobileMenuButton {
+  display: none;
+  background: transparent;
+  color: white;
+  font-size: 24px;
+  padding: 5px;
+}
+
 #messages {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -351,9 +362,13 @@ input:focus {
   color: rgba(255,255,255,.65);
 }
 
+/* MESSAGE INPUT */
+
 #messageForm {
+  position: relative;
   display: flex;
-  gap: 12px;
+  align-items: center;
+  gap: 10px;
   padding: 18px;
   background: var(--panel);
   border-top: 1px solid var(--border);
@@ -364,43 +379,119 @@ input:focus {
   min-width: 0;
 }
 
-#messageForm button {
+#messageForm #emojiButton {
+  min-width: 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 23px;
+  background: var(--panel-light);
+  border: 1px solid var(--border);
+}
+
+#messageForm button[type="submit"] {
   min-width: 90px;
 }
 
-/* MOBILE */
+#emojiPicker {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 15px;
+  width: min(290px, calc(100vw - 30px));
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 12px;
+  background: var(--panel-light);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 12px 35px rgba(0,0,0,.4);
+  z-index: 20;
+}
+
+#emojiPicker button {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  font-size: 23px;
+  background: transparent;
+  border-radius: 8px;
+}
+
+#emojiPicker button:hover {
+  background: rgba(255,255,255,.1);
+}
+
+/* TYPING INDICATOR */
+
+.typing-indicator {
+  padding: 0 24px 9px;
+  color: var(--accent);
+  font-size: 12px;
+  animation: typingPulse 1.2s infinite;
+}
+
+@keyframes typingPulse {
+  0%, 100% { opacity: .45; }
+  50% { opacity: 1; }
+}
+
+/* MOBILE SIDEBAR DRAWER */
 
 @media (max-width: 650px) {
   #chatScreen {
-    flex-direction: column;
+    position: relative;
+    flex-direction: row;
   }
 
   .sidebar {
-    width: 100%;
+    position: fixed;
+    z-index: 100;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(82vw, 320px);
     min-width: 0;
-    height: 42%;
-    min-height: 230px;
+    height: 100dvh;
+    transform: translateX(-105%);
+    transition: transform .25s ease;
+    box-shadow: 15px 0 40px rgba(0,0,0,.4);
+  }
+
+  .sidebar.mobile-open {
+    transform: translateX(0);
   }
 
   .brand {
-    padding: 12px 16px;
-    font-size: 20px;
+    padding: 18px;
+    font-size: 21px;
   }
 
   .profile {
-    padding: 10px 14px;
+    padding: 13px;
   }
 
   .sidebar h3 {
-    padding: 10px 14px 5px;
+    padding: 18px 14px 10px;
   }
 
   .user-item {
-    padding: 9px 14px;
+    padding: 13px 14px;
   }
 
   .chat-area {
+    width: 100%;
+    height: 100%;
     min-height: 0;
+  }
+
+  #mobileMenuButton {
+    display: block;
+  }
+
+  .chat-header {
+    min-height: 68px;
+    padding: 10px 13px;
+    gap: 10px;
   }
 
   .message {
@@ -408,14 +499,31 @@ input:focus {
   }
 
   #messages {
-    padding: 15px;
+    padding: 15px 12px;
   }
 
   #messageForm {
+    gap: 7px;
     padding: 10px;
   }
 
-  #messageForm button {
+  #messageForm #emojiButton {
+    min-width: 40px;
+    width: 40px;
+    height: 44px;
+  }
+
+  #messageForm button[type="submit"] {
     min-width: 65px;
+    padding: 12px 9px;
+  }
+
+  #messageInput {
+    padding: 13px 10px;
+    font-size: 14px;
+  }
+
+  .typing-indicator {
+    padding: 0 14px 8px;
   }
 }
