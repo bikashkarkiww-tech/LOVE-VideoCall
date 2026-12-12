@@ -509,9 +509,9 @@ io.on("connection", (socket) => {
         throw new Error("Message must be 1-5000 characters");
       }
 
-      if (!(await isMember(conversationId, userId))) {
-        throw new Error("Access denied");
-      }
+     if (!socket.rooms.has("chat:" + conversationId)) {
+  throw new Error("Access denied");
+}
 
       const { data: message, error } = await supabase
         .from("love_messages")
