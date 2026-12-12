@@ -435,6 +435,7 @@ function updateMessageStatus(messageId, status) {
 }
 
 
+
 // ADD MESSAGE
 
 function addMessage(message) {
@@ -474,14 +475,18 @@ function addMessage(message) {
     const tick = document.createElement("span");
     tick.className = "message-status";
     item.appendChild(tick);
+  }
 
+  // First add message to HTML
+  container.appendChild(item);
+
+  // Then update its status
+  if (isMine) {
     updateMessageStatus(message.id, message.status || "sent");
   }
 
-  container.appendChild(item);
   scrollMessages();
 }
-
 
  
 
