@@ -8,6 +8,8 @@ let activeConversation = null;
 let users = [];
 let socket = null;
 let isRegister = false;
+let typingTimer = null;
+let isTyping = false;
 
 const $ = id => document.getElementById(id);
 
@@ -132,6 +134,21 @@ function updateUserStatus(userId, online, lastSeen = null) {
   renderUsers();
 }
 
+// MOBILE SIDEBAR
+function setMobileDrawer(open) {
+  const sidebar = $("sidebar");
+  if (!sidebar) return;
+
+  sidebar.classList.toggle("mobile-open", open);
+}
+
+$("mobileMenuButton").addEventListener("click", () => {
+  const sidebar = $("sidebar");
+  setMobileDrawer(!sidebar.classList.contains("mobile-open"));
+});
+
+// Open user list initially after login
+
 // OPEN MESSENGER
 async function openMessenger() {
   $("authScreen").hidden = true;
@@ -143,7 +160,41 @@ async function openMessenger() {
 
   connectSocket();
   await loadUsers();
+
+  if (!activeUser) {
+  setMobileDrawer(true);
 }
+}
+
+// TYPING INDICATOR
+function stopTyping() {
+  clearTimeout(typingTimer);
+
+  if (isTyping && socket && socket.connected && activeConversation) {
+    socket.emit("chat:typing", {
+      conversationId: activeConversation,
+      isTyping: false
+    });
+  }
+
+  isTyping = false;
+}
+
+$("messageInput").addEventListener("input", () => {
+  if (!activeConversation || !socket || !socket.connected) return;
+
+  if (!isTyping) {
+    isTyping = true;
+
+    socket.emit("chat:typing", {
+      conversationId: activeConversation,
+      isTyping: true
+    });
+  }
+
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(stopTyping, 1000);
+});
 
 // SOCKET CONNECTION
 function connectSocket() {
@@ -168,6 +219,7 @@ function connectSocket() {
     });
   });
 
+  // NEW MESSAGE
   socket.on("chat:new-message", message => {
     if (
       activeConversation &&
@@ -177,17 +229,25 @@ function connectSocket() {
     }
   });
 
+  // TYPING INDICATOR
+  socket.on("chat:typing", data => {
+    if (!data || data.conversationId !== activeConversation) return;
+
+    $("typingIndicator").hidden = !data.isTyping;
+  });
+
+  // USER ONLINE
   socket.on("user-online", data => {
     updateUserStatus(data.userId, true);
   });
 
+  // USER OFFLINE
   socket.on("user-offline", data => {
     updateUserStatus(data.userId, false, data.last_seen);
   });
 
   socket.connect();
 }
-
 // LOAD USERS
 async function loadUsers() {
   try {
@@ -241,15 +301,18 @@ function renderUsers() {
     dot.className = "online-dot" + (user.is_online ? " online" : "");
 
     item.append(avatar, info, dot);
-
-    item.addEventListener("click", () => openChat(user));
-
+item.addEventListener("click", () => {
+  setMobileDrawer(false);
+  openChat(user);
+});
     list.appendChild(item);
   });
 }
 
 // OPEN CHAT
 async function openChat(user) {
+  stopTyping();
+$("typingIndicator").hidden = true;
   activeUser = user;
   activeConversation = null;
 
@@ -345,6 +408,63 @@ function addMessage(message) {
   scrollMessages();
 }
 
+// EMOJI PICKER
+const emojiList = [
+  "😀", "😁", "😂", "🤣", "😊", "😍", "🥰",
+  "😘", "❤️", "💕", "💖", "💗", "💓", "💞",
+  "😉", "😎", "🥺", "😭", "😢", "😡", "🤗",
+  "🤔", "👍", "👎", "👏", "🙏", "🔥", "✨",
+  "🌹", "🌸", "💐", "🌙", "⭐", "💯", "🎉"
+];
+
+const emojiPicker = $("emojiPicker");
+
+emojiList.forEach(emoji => {
+  const button = document.createElement("button");
+
+  button.type = "button";
+  button.textContent = emoji;
+  button.className = "emoji-option";
+
+  button.addEventListener("click", () => {
+    const input = $("messageInput");
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+
+    input.value =
+      input.value.slice(0, start) +
+      emoji +
+      input.value.slice(end);
+
+    input.focus();
+
+    const cursor = start + emoji.length;
+    input.setSelectionRange(cursor, cursor);
+
+    input.dispatchEvent(new Event("input"));
+    emojiPicker.hidden = true;
+  });
+
+  emojiPicker.appendChild(button);
+});
+
+$("emojiButton").addEventListener("click", () => {
+  emojiPicker.hidden = !emojiPicker.hidden;
+});
+
+$("messageInput").addEventListener("focus", () => {
+  emojiPicker.hidden = true;
+});
+
+document.addEventListener("click", event => {
+  if (
+    !emojiPicker.contains(event.target) &&
+    event.target !== $("emojiButton")
+  ) {
+    emojiPicker.hidden = true;
+  }
+});
+
 // SCROLL MESSAGES
 function scrollMessages() {
   const box = $("messages");
@@ -360,6 +480,8 @@ $("messageForm").addEventListener("submit", event => {
   const messageText = $("messageInput").value.trim();
   const conversationId = activeConversation;
 
+  stopTyping();
+
   if (!messageText || !conversationId) return;
 
   if (!socket || !socket.connected) {
@@ -367,7 +489,7 @@ $("messageForm").addEventListener("submit", event => {
     return;
   }
 
-  const button = $("messageForm").querySelector("button");
+  const button = $("messageForm").querySelector('button[type="submit"]');
 
   const tempId =
     "pending-" + Date.now() + "-" +
