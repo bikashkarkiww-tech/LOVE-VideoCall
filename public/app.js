@@ -385,7 +385,12 @@ $("typingIndicator").hidden = true;
     $("messages").replaceChildren();
 
     (history.messages || []).forEach(addMessage);
-    scrollMessages();
+scrollMessages();
+
+// Mark previously received messages as seen
+socket.emit("chat:read", {
+  conversationId: activeConversation
+});
 
   } catch (error) {
     const notice = document.createElement("p");
@@ -395,6 +400,7 @@ $("typingIndicator").hidden = true;
   }
 }
 // UPDATE MESSAGE STATUS
+
 function updateMessageStatus(messageId, status) {
   const message = $("messages").querySelector(
     `[data-message-id="${CSS.escape(messageId)}"]`
@@ -410,16 +416,27 @@ function updateMessageStatus(messageId, status) {
     message.appendChild(tick);
   }
 
-  if (status === "delivered") {
+  if (status === "sent") {
+    tick.textContent = "✓";
+    tick.style.color = "#aeb7c4";
+  } else if (status === "delivered") {
     tick.textContent = "✓✓";
     tick.style.color = "#aeb7c4";
   } else if (status === "seen") {
     tick.textContent = "✓✓";
     tick.style.color = "#38bdf8";
+  } else if (status === "pending") {
+    tick.textContent = "◷";
+    tick.style.color = "#aeb7c4";
+  } else if (status === "failed") {
+    tick.textContent = "!";
+    tick.style.color = "#ff477e";
   }
 }
 
+
 // ADD MESSAGE
+
 function addMessage(message) {
   if (!message || message.conversation_id !== activeConversation) return;
 
@@ -453,18 +470,20 @@ function addMessage(message) {
 
   item.append(content, time);
 
-  // Message status for sender
   if (isMine) {
     const tick = document.createElement("span");
     tick.className = "message-status";
-    tick.textContent = "✓";
-    tick.style.color = "#aeb7c4";
     item.appendChild(tick);
+
+    updateMessageStatus(message.id, message.status || "sent");
   }
 
   container.appendChild(item);
   scrollMessages();
 }
+
+
+ 
 
 // EMOJI PICKER
 const emojiList = [
@@ -556,13 +575,16 @@ $("messageForm").addEventListener("submit", event => {
   // Show message immediately
   $("messageInput").value = "";
 
-  addMessage({
+   addMessage({
     id: tempId,
     conversation_id: conversationId,
     sender_id: currentUser.id,
     message_text: messageText,
-    created_at: new Date().toISOString()
+    created_at: new Date().toISOString(),
+    status: "pending"
   });
+
+  updateMessageStatus(tempId, "pending");
 
   button.disabled = true;
 
@@ -577,8 +599,9 @@ $("messageForm").addEventListener("submit", event => {
     );
 
     if (!result || !result.success) {
-      if (pendingMessage) {
+            if (pendingMessage) {
         pendingMessage.classList.add("failed");
+        updateMessageStatus(tempId, "failed");
       }
 
       $("messageInput").value = messageText;
