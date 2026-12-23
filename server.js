@@ -5,6 +5,7 @@ const { Server } = require("socket.io");
 const { createClient } = require("@supabase/supabase-js");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+const crypto = require("crypto");
 
 const app = express();
 const server = http.createServer(app);
@@ -37,6 +38,7 @@ if (!process.env.SUPABASE_URL ||
 // ===============================
 
 const rooms = new Map();
+const activeCalls = new Map();
 
 function createToken(user) {
   return jwt.sign(
@@ -498,6 +500,222 @@ io.on("connection", (socket) => {
     }
   });
 
+    // =====================================
+  // LOVE USER-TO-USER CALL SYSTEM
+  // =====================================
+
+  // CALL USER
+  socket.on("call-user", async (payload, callback) => {
+    try {
+      const callerId = socket.data.userId;
+
+      if (!callerId) {
+        throw new Error("Please login first");
+      }
+
+      const targetId = String(payload?.toUserId || "");
+      const callType = payload?.callType === "Audio" ? "Audio" : "Video";
+
+      if (!targetId || targetId === callerId) {
+        throw new Error("Invalid user");
+      }
+
+      const alreadyBusy = [...activeCalls.values()].some(call =>
+        call.callerId === callerId ||
+        call.calleeId === callerId ||
+        call.callerId === targetId ||
+        call.calleeId === targetId
+      );
+
+      if (alreadyBusy) {
+        throw new Error("One of the users is already in a call");
+      }
+
+      const { data: target, error } = await supabase
+        .from("love_users")
+        .select("id, username, display_name")
+        .eq("id", targetId)
+        .maybeSingle();
+
+      if (error || !target) {
+        throw new Error("User not found");
+      }
+
+      const targetSockets = await io
+        .in("user:" + targetId)
+        .fetchSockets();
+
+      if (targetSockets.length === 0) {
+        throw new Error("User is offline");
+      }
+
+      const { data: caller } = await supabase
+        .from("love_users")
+        .select("id, username, display_name")
+        .eq("id", callerId)
+        .maybeSingle();
+
+      const room = "CALL-" + crypto.randomBytes(8).toString("hex").toUpperCase();
+
+      const call = {
+        room,
+        callerId,
+        calleeId: targetId,
+        callerSocketId: socket.id,
+        callType,
+        status: "ringing"
+      };
+
+      activeCalls.set(room, call);
+
+      let members = new Set();
+      members.add(socket.id);
+
+      rooms.set(room, members);
+
+      socket.join(room);
+      socket.data.room = room;
+
+      io.to("user:" + targetId).emit("incoming-call", {
+        room,
+        callType,
+        fromUserId: callerId,
+        fromUsername: caller?.username || "",
+        fromDisplayName: caller?.display_name || "LOVE User"
+      });
+
+      if (typeof callback === "function") {
+        callback({
+          success: true,
+          room,
+          message: "Calling..."
+        });
+      }
+
+    } catch (error) {
+      if (typeof callback === "function") {
+        callback({
+          success: false,
+          error: error.message
+        });
+      }
+    }
+  });
+
+  // ACCEPT CALL
+  socket.on("accept-call", (payload, callback) => {
+    try {
+      const userId = socket.data.userId;
+      const room = String(payload?.room || "");
+
+      if (!userId) {
+        throw new Error("Login required");
+      }
+
+      const call = activeCalls.get(room);
+
+      if (!call || call.calleeId !== userId) {
+        throw new Error("Call not found");
+      }
+
+      if (call.status !== "ringing") {
+        throw new Error("Call is no longer available");
+      }
+
+      const members = rooms.get(room);
+
+      if (!members || members.size >= 2) {
+        throw new Error("Call room is unavailable");
+      }
+
+      members.add(socket.id);
+      socket.join(room);
+      socket.data.room = room;
+
+      call.status = "connected";
+
+      io.to(call.callerSocketId).emit("call-accepted", {
+        room,
+        callType: call.callType
+      });
+
+      if (typeof callback === "function") {
+        callback({ success: true, room });
+      }
+
+    } catch (error) {
+      if (typeof callback === "function") {
+        callback({
+          success: false,
+          error: error.message
+        });
+      }
+    }
+  });
+
+  // REJECT CALL
+  socket.on("reject-call", (payload, callback) => {
+    const userId = socket.data.userId;
+    const room = String(payload?.room || "");
+    const call = activeCalls.get(room);
+
+    if (!call || call.calleeId !== userId) {
+      if (typeof callback === "function") {
+        callback({ success: false, error: "Call not found" });
+      }
+      return;
+    }
+
+    io.to(call.callerSocketId).emit("call-rejected", {
+      room
+    });
+
+    const callerSocket = io.sockets.sockets.get(call.callerSocketId);
+
+    if (callerSocket) {
+      callerSocket.leave(room);
+      callerSocket.data.room = null;
+    }
+
+    const members = rooms.get(room);
+    if (members) members.clear();
+
+    rooms.delete(room);
+    activeCalls.delete(room);
+
+    if (typeof callback === "function") {
+      callback({ success: true });
+    }
+  });
+
+  // CANCEL OUTGOING CALL
+  socket.on("cancel-call", (payload) => {
+    const userId = socket.data.userId;
+    const room = String(payload?.room || "");
+    const call = activeCalls.get(room);
+
+    if (!call || call.callerId !== userId) return;
+
+    io.to("user:" + call.calleeId).emit("call-cancelled", {
+      room
+    });
+
+    const members = rooms.get(room);
+
+    if (members) {
+      for (const socketId of members) {
+        const peer = io.sockets.sockets.get(socketId);
+        if (peer) {
+          peer.leave(room);
+          peer.data.room = null;
+        }
+      }
+    }
+
+    rooms.delete(room);
+    activeCalls.delete(room);
+  });
+
   // Join a private chat room.
 
   socket.on("chat:join", async (conversationId, callback) => {
@@ -836,38 +1054,74 @@ if (typeof callback === "function") {
     );
   });
 
-  socket.on("hangup", () => {
-    const room = socket.data.room;
+socket.on("hangup", () => {
+  const room = socket.data.room;
 
-    if (room) {
-      socket.to(room).emit("peer-left");
+  if (!room) return;
+
+  const call = activeCalls.get(room);
+
+  socket.to(room).emit("peer-left");
+
+  if (call) {
+    io.to("user:" + call.callerId).emit("call-ended", { room });
+    io.to("user:" + call.calleeId).emit("call-ended", { room });
+
+    activeCalls.delete(room);
+  }
+
+  const members = rooms.get(room);
+
+  if (members) {
+    for (const socketId of members) {
+      const peer = io.sockets.sockets.get(socketId);
+
+      if (peer) {
+        peer.leave(room);
+        peer.data.room = null;
+      }
     }
-  });
+  }
 
+  rooms.delete(room);
+});
   // ===============================
   // DISCONNECT
   // ===============================
 
-  socket.on("disconnecting", () => {
-    const room = socket.data.room;
+socket.on("disconnecting", () => {
+  const room = socket.data.room;
 
-    if (room) {
-      socket.to(room).emit("peer-left");
+  if (!room) return;
 
-      const members = rooms.get(room);
+  const call = activeCalls.get(room);
 
-      if (members) {
-        members.delete(socket.id);
+  if (call) {
+    io.to("user:" + call.callerId).emit("call-ended", { room });
+    io.to("user:" + call.calleeId).emit("call-ended", { room });
 
-        if (members.size === 0) {
-          rooms.delete(room);
-        }
+    activeCalls.delete(room);
+  }
+
+  socket.to(room).emit("peer-left");
+
+  const members = rooms.get(room);
+
+  if (members) {
+    for (const socketId of members) {
+      const peer = io.sockets.sockets.get(socketId);
+
+      if (peer && peer.id !== socket.id) {
+        peer.leave(room);
+        peer.data.room = null;
       }
-
-      console.log(socket.id, "left room:", room);
     }
-  });
+  }
 
+  rooms.delete(room);
+
+  console.log(socket.id, "left room:", room);
+});
   socket.on("disconnect", async () => {
     const userId = socket.data.userId;
 
